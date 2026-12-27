@@ -1,8 +1,8 @@
 package = "lua-resty-ctx"
-version = "1.0-0"
+version = "1.0.1-1"
 source = {
   url = "git://github.com/HanadaLee/lua-resty-ctx",
-  tag = "1.0.0"
+  tag = "1.0.1"
 }
 description = {
   summary = "Share ngx.ctx between subrequests in OpenResty",
