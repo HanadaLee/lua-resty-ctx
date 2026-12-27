@@ -24,6 +24,7 @@ local var = ngx.var
 local ngx_log = ngx.log
 local ngx_WARN = ngx.WARN
 local tonumber = tonumber
+local type = type
 local registry = debug.getregistry()
 local subsystem = ngx.config.subsystem
 local get_request = base.get_request
@@ -54,18 +55,32 @@ function _M.stash_ref(ctx)
     return
   end
 
-  do
-    local ctx_ref = var.ctx_ref
-    if not ctx_ref or ctx_ref ~= "" then
-      return
-    end
-
-    if not ctx then
-      local _ = ngx.ctx -- load context if not previously loaded
-    end
+  if var.ctx_ref ~= "" then
+    return
   end
+
+  if ctx and type(ctx) ~= "table" then
+    ngx_log(ngx_WARN, "could not stash ngx.ctx ref: expected a table")
+    return
+  end
+
   local ctx_ref = ngx_lua_ffi_get_ctx_ref(r, in_ssl_phase, ssl_ctx_ref)
-  if ctx_ref == FFI_NO_REQ_CTX then
+  if ctx_ref == FFI_NO_REQ_CTX or ctx_ref == 0 then
+    ngx_log(ngx_WARN, "could not stash ngx.ctx ref: no ctx found")
+    return
+  end
+
+  -- Let resty.core own the registry slot and its request cleanup.
+  if ctx then
+    ngx.ctx = ctx
+  elseif ctx_ref < 0 then
+    local _ = ngx.ctx -- load context if not previously loaded
+  end
+
+  if ctx or ctx_ref < 0 then
+    ctx_ref = ngx_lua_ffi_get_ctx_ref(r, in_ssl_phase, ssl_ctx_ref)
+  end
+  if ctx_ref <= 0 then
     ngx_log(ngx_WARN, "could not stash ngx.ctx ref: no ctx found")
     return
   end
@@ -86,18 +101,17 @@ function _M.apply_ref()
   end
 
   ctx_ref = tonumber(ctx_ref)
-  if not ctx_ref then
-    return
-  end
-
-  local orig_ctx = registry.ngx_lua_ctx_tables[ctx_ref]
-  if not orig_ctx then
+  local ctxs = registry.ngx_lua_ctx_tables
+  -- Slot zero is the freelist head. Freed slots may hold numeric links.
+  local orig_ctx = ctx_ref and ctx_ref > 0 and ctx_ref % 1 == 0
+                   and type(ctxs) == "table" and ctxs[ctx_ref]
+  if type(orig_ctx) ~= "table" then
     ngx_log(ngx_WARN, "could not apply ngx.ctx: no ctx found")
     return
   end
 
-  ngx.ctx = orig_ctx
   var.ctx_ref = ""
+  ngx.ctx = orig_ctx
 end
 
 
